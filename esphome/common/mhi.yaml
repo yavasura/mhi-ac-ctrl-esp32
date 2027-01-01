@@ -1,46 +1,22 @@
-substitutions:
-  mhi_device_id: "mhi_ac_example"
-  # Unique device ID in HA
-  device_id: "ac_example"
-  # Unique device name in HA (sensor names will be prefixed by this name)
-  device_name: "AC Example"
-
-esphome:
-  name: ac-example
-
 external_components:
   - source: components
-# Or, directly refer to the Git repository
+# Or, directly refer to the Git repository. Use `master` to get the latest
+# code or change that to a release tag from
+# https://github.com/hberntsen/mhi-ac-ctrl-esp32/releases
 #  - source: github://hberntsen/mhi-ac-ctrl-esp32@master
 
-esp32:
-  board: esp32-c3-devkitm-1 # esp32-s3-devkitc-1 for UAC
-  # Run CPU at slower speed to save power
-  cpu_frequency: 80MHz
-  framework:
-    type: esp-idf
-
-# Optionally enable logging
-logger:
-  level: INFO
-
 MhiAcCtrl:
-  id: ${mhi_device_id}
-  mosi_pin: GPIO7 # GPIO48 for UAC
-  miso_pin: GPIO2 # GPIO34 for UAC
-  sclk_pin: GPIO6 # GPIO21 for UAC
   # Optional config, default values listed here
   # Set to false on older AC units that don't support the longer frames
-  use_long_frame: true
+  # use_long_frame: true
   # Send the value of this temperature sensor to the AC (degrees Celsius)
-  # See example-external-sensor.yaml
+  # See common/mhi-external-sensor.yaml
   # external_temperature_sensor:
 
 climate:
   - platform: MhiAcCtrl
-    mhi_ac_ctrl_id: ${mhi_device_id}
-    id: ${device_id}
-    name: "${device_name}"
+    id: mhi_climate
+    name: MHI AC
     # For AC units that support .5 degree steps of the target temperature.
     # Not sure? Try it and check whether the set_temperature sensor responds in 0.5 steps as well.
     #visual:
@@ -50,19 +26,16 @@ climate:
 
 select:
   - platform: MhiAcCtrl
-    mhi_ac_ctrl_id: ${mhi_device_id}
     vanes_ud:
       name: Vanes Up Down
-      id: ${device_id}_vanes_ud
     # The 3D auto setting and vanes_lr only work when use_long_frame is set to
     # true
     vanes_lr:
       name: Vanes Left Right
-      id: ${device_id}_vanes_lr
 
 sensor:
   - platform: MhiAcCtrl
-    mhi_ac_ctrl_id: ${mhi_device_id}
+    id: mhi_sensors
     # Counts SPI frames that did not look right. Usually a few at boot or when
     # switching active mode
     frame_errors:
@@ -154,6 +127,10 @@ sensor:
     #   for excessive temperature rise is used.
     set_temperature:
       name: Set temperature
+      id: mhi_set_temperature
+    # When we send an external temperature sensor value, this
+    # return_air_temperature sensor will show its value. It will otherwise show
+    # the internal sensor's value.
     return_air_temperature:
       name: Return air temperature
     # More granular fan speed than we can see in the climate directly
@@ -200,7 +177,6 @@ sensor:
 
 binary_sensor:
   - platform: MhiAcCtrl
-    mhi_ac_ctrl_id: ${mhi_device_id}
     # Defrosting sensor via operation data
     defrosting:
       name: Defrosting
@@ -217,7 +193,6 @@ binary_sensor:
 
 switch:
   - platform: MhiAcCtrl
-    mhi_ac_ctrl_id: ${mhi_device_id}
 
     # When active mode is disabled we will only listen passively, so no data
     # whatsoever is sent to the AC. It is disabled by default as a safety feature:
@@ -232,17 +207,18 @@ switch:
     # In case your network dies, Home Assistant crashes et cetera your AC will
     # turn itself off and you can use the remote for your timers until
     # everything is up and running again.
+    #
+    # Alternatively, add restore_mode: ALWAYS_ON to this switch if you simply
+    # always want active mode to be on.
     active_mode:
       name: Active mode
-      id: ${device_id}_active_mode
+      id: mhi_active_mode
     # Outdoor unit Silent Mode, distinct from the indoor fan speed
     #
     # The IR remote and this WiFi module sometimes overrule each other. See
     # https://github.com/hberntsen/mhi-ac-ctrl-esp32/pull/42 for a discussion.
     silent_operation:
       name: Silent operation
-
-network:
 
 api:
   on_client_connected:
@@ -253,7 +229,7 @@ api:
             # connection, somehow the `esphome logs` command also counts as a
             # state subscription.
             state_subscription_only: true
-    - switch.turn_on: ${device_id}_active_mode
+    - switch.turn_on: mhi_active_mode
     - script.stop: turn_off_delayed
 
   on_client_disconnected:
@@ -270,10 +246,4 @@ script:
               api.connected:
                 state_subscription_only: true
           then:
-            - switch.turn_off: ${device_id}_active_mode
-
-
-status_led:
-  #white led, off when all good
-  pin: GPIO19 # GPIO14 for UAC
-
+            - switch.turn_off: mhi_active_mode
